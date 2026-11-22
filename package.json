@@ -1,0 +1,36 @@
+{
+  "name": "launchops",
+  "version": "0.1.0",
+  "description": "Zero-dependency SQLite CRM, comment inbox, and launch scheduler for open-source tool releases across Hacker News, X, Reddit, and Bluesky.",
+  "type": "module",
+  "bin": {
+    "launchops": "./bin/launchops.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "cli",
+    "sqlite",
+    "launch",
+    "crm",
+    "hacker-news",
+    "reddit",
+    "bluesky",
+    "developer-tools"
+  ],
+  "author": "flipcyde101",
+  "license": "MIT"
+}
