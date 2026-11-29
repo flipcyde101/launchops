@@ -1,3 +1,4 @@
+import { formatClaimsReport, loadClaimsManifest, verifyClaims } from './claims.js';
 import { PLATFORMS, POST_STATUSES, VERSION } from './constants.js';
 import { addTool, getStatusData, logPost, openDb } from './db.js';
 import { formatInboxReport, formatNextReport, formatStatusReport } from './format.js';
@@ -30,6 +31,11 @@ Commands:
   next [--cooldown-days 2] [--json]
       Recommend the next unlaunched tool, allowed communities with flairs, and preflight checklist.
 
+  claims --manifest <file> [--json]
+      Read-only check of numerical claims in one explicit manifest. Compares exact numbers, flags missing
+      simulated/seeded/fixture estimate labels, keeps unavailable artifacts. Never opens the database.
+      Exits 0 only when status is pass; fail and incomplete exit 1.
+
 Global Options:
   --db <path>       Override SQLite DB path (default: $LAUNCHOPS_DB or ~/.launchops/launchops.db)
   --json            Emit machine-readable JSON
@@ -52,6 +58,7 @@ const VALUE_FLAGS = new Set([
   '--ack',
   '--cooldown-days',
   '--now',
+  '--manifest',
 ]);
 
 /**
@@ -80,6 +87,7 @@ export function parseCliArgs(argv) {
     ack: undefined,
     cooldownDays: undefined,
     now: undefined,
+    manifest: undefined,
   };
 
   const readValue = (arg, idx) => {
@@ -166,6 +174,9 @@ export function parseCliArgs(argv) {
         case '--now':
           flags.now = value;
           break;
+        case '--manifest':
+          flags.manifest = value;
+          break;
         default:
           break;
       }
@@ -209,6 +220,28 @@ export async function runCli(argv, deps = {}) {
   if (flags.versionFlag && command !== 'add-tool') {
     writeOut(VERSION);
     return 0;
+  }
+
+  // Dispatched before openDb so this command never initializes or writes a database.
+  if (command === 'claims') {
+    try {
+      if (!flags.manifest) {
+        throw new Error('claims requires --manifest <file>.');
+      }
+      if (flags.db) {
+        throw new Error('claims never opens a database; --db is not accepted.');
+      }
+      if (args.length > 0) {
+        throw new Error(`claims takes no positional arguments (got "${args[0]}").`);
+      }
+      const manifest = loadClaimsManifest(flags.manifest);
+      const report = verifyClaims(manifest, { manifestPath: flags.manifest });
+      writeOut(flags.json ? JSON.stringify(report, null, 2) : formatClaimsReport(report));
+      return report.status === 'pass' ? 0 : 1;
+    } catch (err) {
+      writeErr(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
   }
 
   let db;

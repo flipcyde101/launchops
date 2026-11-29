@@ -10,6 +10,8 @@ Zero-dependency local SQLite CRM, live HN/Reddit comment inbox, and launch sched
 - **Maker Reply Inbox (`launchops inbox`)**: Polls live Hacker News (`firebaseio.com/v0/item/<id>.json`) and Reddit (`<url>.json`) threads, persists external comments in SQLite, and tracks acknowledgements via `--ack <commentId>`.
 - **Cooldown Scheduler (`launchops next`)**: Recommends the next unlaunched tool, calculates cooldown readiness (`--cooldown-days 2`), lists allowed communities with required flairs, and prints a preflight checklist.
 
+- **Numerical Claim Check (`launchops claims --manifest FILE`)**: Read-only inventory and verification of numbers shown in a README and in separately shareable media. It never opens the database, never reads artifact files, and never publishes.
+
 ## Quickstart
 
 ```bash
@@ -30,7 +32,36 @@ node ./bin/launchops.js inbox --ack hn:45991055
 
 # Get next launch recommendation, allowed targets, and preflight checklist
 node ./bin/launchops.js next --cooldown-days 2
+
+# Verify numerical claims in a manifest (read-only, no database)
+node ./bin/launchops.js claims --manifest examples/claims/manifest.json --json
 ```
+
+## Claim verification
+
+```bash
+node ./bin/launchops.js claims --manifest examples/claims/manifest.json
+node ./bin/launchops.js claims --manifest examples/claims/manifest.json --json
+```
+
+The command reads one explicit manifest (JSON, at most 256 KiB, no recursion or directory scanning) and checks the excerpts declared in it. The bundled example is synthetic and intentionally fails with one `missing_label` finding; see `examples/claims/README.md`.
+
+Manifest shape (`schemaVersion` must be `1`):
+
+- `evidence`: `[{ "id": "EV-1", "description": "..." }]`. IDs match `[A-Za-z0-9][A-Za-z0-9._:-]{0,63}` and must be unique.
+- `claims`: `[{ "id", "number", "evidenceId", "classification" }]`. `number` is one exact literal: optional `$`, digits with optional thousands commas, optional decimals, optional `%` (for example `94%`, `$1,250`, `1,284`). `classification` is `seeded`, `simulated`, `fixture-estimate` or `measured`. Any other value is kept verbatim, reported as `unknown_classification`, and its occurrences stay unverified.
+- `artifacts`: `[{ "id", "file", "kind", "available"?, "unavailableReason"?, "derivativeOf"?, "occurrences": [...] }]`. `file` is the filename shown in findings. It is an identity only and is never opened. `available: false` keeps the artifact in the report with its occurrences unverified.
+- `occurrences`: `[{ "claimId", "excerpt", "location" }]`. `excerpt` is one line or caption (no newlines, at most 500 characters), transcribed by the manifest author. `location` has exactly one of `line` (integer), `captionInterval` (`"00:04-00:08"`), `overlay` (label) or `crop` (label).
+
+Checks:
+
+- **Exact number**: the excerpt must contain the claim's literal as a whole token. `194%`, `94.5%` and `$1,250.00` do not match `94%` or `$1,250` (`number_mismatch`). An occurrence pointing at the wrong claim fails the same way.
+- **Label beside the figure**: seeded, simulated and fixture-estimate claims need `simulated`, `seeded` or `fixture estimate` bound to that exact figure in the same excerpt (`missing_label`). Accepted: a prefix such as `Simulated detection rate: 94%` (at most four plain words between) or a suffix such as `94% (simulated)` (at most three). The search stops at `, ; . ! ?`, at any other number, and at words like `and`/`but`, and a label sitting between two figures with no separator binds to neither. So in `Simulated 94% cache hits, 97% savings` only `94%` is labeled. A label on another line, caption or artifact never counts, and every exact occurrence of the figure in the excerpt must be bound. Negated labels such as `not simulated` or `non-simulated` are flagged as `negated_label`, and `unseeded` is not a label. Matching is lexical and deterministic. Measured claims need no label.
+- **Undeclared numbers**: a catalog number visible in an excerpt must be declared as an occurrence of its claim at that location (`undeclared_number`).
+- **Structure**: `negated_label` (above), `malformed_evidence`, `duplicate_evidence`, `missing_evidence`, `malformed_claim`, `duplicate_claim`, `invalid_number_literal`, `malformed_artifact`, `duplicate_artifact`, `unknown_derivative_source`, `malformed_occurrence`, `malformed_location`, `malformed_excerpt`, `unknown_claim`.
+- **Warnings**: `artifact_unavailable`, `unknown_classification`, `claim_unobserved`.
+
+Result `status` is `fail` (any error), `incomplete` (warnings only) or `pass`. Exit code is 0 only for `pass`, otherwise 1, so it can gate a manual release step. Findings name the artifact filename and location, for example `social-card.png overlay "headline"`. Excerpts for images and video are what the manifest author declares. The command does not parse binary media or OCR anything, and it never publishes.
 
 ## Configuration
 

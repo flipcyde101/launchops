@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "evidence": [
+    { "id": "EV-SIM-001", "description": "Synthetic simulation run log (inert fixture, not real data)" },
+    { "id": "EV-SEED-002", "description": "Synthetic seeded corpus summary (inert fixture, not real data)" },
+    { "id": "EV-FIX-003", "description": "Synthetic fixture cost estimate sheet (inert fixture, not real data)" },
+    { "id": "EV-RUN-004", "description": "Synthetic test-suite run record (inert fixture, not real data)" }
+  ],
+  "claims": [
+    { "id": "C-DETECT", "number": "94%", "evidenceId": "EV-SIM-001", "classification": "simulated" },
+    { "id": "C-RECALL", "number": "97%", "evidenceId": "EV-SEED-002", "classification": "seeded" },
+    { "id": "C-COST", "number": "$1,250", "evidenceId": "EV-FIX-003", "classification": "fixture-estimate" },
+    { "id": "C-CASES", "number": "1,284", "evidenceId": "EV-RUN-004", "classification": "measured" }
+  ],
+  "artifacts": [
+    {
+      "id": "A-README",
+      "file": "README.md",
+      "kind": "document",
+      "occurrences": [
+        { "claimId": "C-DETECT", "location": { "line": 12 }, "excerpt": "Simulated detection rate: 94% on the seeded corpus." },
+        { "claimId": "C-RECALL", "location": { "line": 13 }, "excerpt": "Seeded recall of 97% across fixture runs." },
+        { "claimId": "C-COST", "location": { "line": 20 }, "excerpt": "Fixture estimate: $1,250 saved per release." },
+        { "claimId": "C-CASES", "location": { "line": 24 }, "excerpt": "Measured: 1,284 test cases pass in the bundled suite." }
+      ]
+    },
+    {
+      "id": "A-DEMO-VIDEO",
+      "file": "demo.mp4",
+      "kind": "video",
+      "occurrences": [
+        { "claimId": "C-DETECT", "location": { "captionInterval": "00:04-00:08" }, "excerpt": "Simulated detection rate 94%" },
+        { "claimId": "C-RECALL", "location": { "overlay": "end-card" }, "excerpt": "Seeded recall 97%" }
+      ]
+    },
+    {
+      "id": "A-SOCIAL-CARD",
+      "file": "social-card.png",
+      "kind": "image",
+      "occurrences": [
+        { "claimId": "C-DETECT", "location": { "overlay": "headline" }, "excerpt": "94% detection" },
+        { "claimId": "C-COST", "location": { "crop": "footer" }, "excerpt": "Fixture estimate: $1,250 saved" }
+      ]
+    },
+    {
+      "id": "A-DEMO-GIF",
+      "file": "demo.gif",
+      "kind": "gif",
+      "derivativeOf": "A-DEMO-VIDEO",
+      "occurrences": [
+        { "claimId": "C-RECALL", "location": { "captionInterval": "00:01-00:03" }, "excerpt": "Seeded recall 97% (synthetic)" },
+        { "claimId": "C-CASES", "location": { "captionInterval": "00:05-00:06" }, "excerpt": "1,284 test cases pass" }
+      ]
+    }
+  ]
+}
