@@ -387,6 +387,62 @@ test('negated labels are flagged separately', () => {
   }
 });
 
+test('negation with intervening words cannot satisfy the label', () => {
+  for (const excerpt of [
+    'Not a simulated result: 94%',
+    'Never a seeded result: 94%',
+    'No longer simulated 94%',
+    '94% is not a simulated result',
+    '94% no longer seeded',
+  ]) {
+    const m = base();
+    m.artifacts[0].occurrences[0].excerpt = excerpt;
+    assert.deepEqual(codes(verifyClaims(m), 'error'), ['negated_label'], excerpt);
+  }
+  assert.equal(bindLabel('Not a fixture estimate: $1,250', '$1,250', 'fixture-estimate'), 'negated');
+  assert.equal(bindLabel('Not simulated but seeded 94%', '94%', 'simulated'), 'labeled');
+});
+
+test('accepted precise labels for simulated, seeded and fixture-estimate claims', () => {
+  for (const classification of ['simulated', 'seeded']) {
+    for (const text of [
+      'Simulated 94%',
+      'Seeded 94%',
+      'A simulated result: 94%',
+      'Seeded recall of 94%',
+      '94% simulated',
+      '94% (seeded)',
+      'Detection 94% (simulated)',
+    ]) {
+      assert.equal(bindLabel(text, '94%', classification), 'labeled', `${classification}: ${text}`);
+    }
+    assert.equal(bindLabel('Fixture estimate: 94%', '94%', classification), 'unlabeled');
+  }
+  for (const text of [
+    'Fixture estimate: $1,250',
+    'Fixture-estimate $1,250 saved',
+    'Fixture estimates of $1,250',
+    '$1,250 (fixture estimate)',
+    '$1,250 fixture estimate',
+  ]) {
+    assert.equal(bindLabel(text, '$1,250', 'fixture-estimate'), 'labeled', text);
+  }
+});
+
+test('a fixture-estimate claim rejects simulated or seeded labels', () => {
+  for (const text of ['Seeded $1,250', 'Simulated $1,250 saved', '$1,250 (seeded)']) {
+    assert.equal(bindLabel(text, '$1,250', 'fixture-estimate'), 'unlabeled', text);
+  }
+  const m = base();
+  m.claims.push({ id: 'C-F', number: '$1,250', evidenceId: 'EV-1', classification: 'fixture-estimate' });
+  m.artifacts[0].occurrences.push({ claimId: 'C-F', location: { line: 9 }, excerpt: 'Seeded $1,250 saved' });
+  const report = verifyClaims(m);
+  assert.deepEqual(codes(report, 'error'), ['missing_label']);
+  assert.match(report.findings[0].message, /has no fixture estimate label/);
+  m.artifacts[0].occurrences[3].excerpt = 'Fixture estimate: $1,250 saved';
+  assert.equal(verifyClaims(m).status, 'pass');
+});
+
 test('measured claims need no label and unrelated measured claims stay acceptable', () => {
   const m = base();
   m.artifacts[0].occurrences = [

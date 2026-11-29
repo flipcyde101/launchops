@@ -24,16 +24,50 @@ export const CLAIMS_LIMITS = Object.freeze({
 
 /** Classifications that must carry a contextual label next to every occurrence. */
 const LABEL_REQUIRED = new Set(['seeded', 'simulated', 'fixture-estimate']);
-const LABEL_DESCRIPTION = 'simulated, seeded or fixture estimate';
+const LABEL_DESCRIPTION_OBSERVED = 'simulated or seeded';
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 /** A claim number is one literal: optional leading $, digits with optional thousands commas, optional decimals, optional trailing %. */
 const NUMBER_LITERAL = /^\$?\d+(?:,\d{3})*(?:\.\d+)?%?$/;
 /** Same grammar, found inside prose. Whole tokens only, so "194%", "94.5%" and "$1,250.00" never match "94%" or "$1,250". */
 const NUMBER_TOKEN = /(?<![\w.,$])\$?\d+(?:,\d{3})*(?:\.\d+)?%?(?![\w]|[.,]\d)/g;
-const LABEL_SOURCE = '(?<![A-Za-z0-9_])(?:simulated|seeded|fixture[ -]estimates?)(?![A-Za-z0-9_])';
-const NEGATION_WORDS = new Set(['not', 'non', 'never', 'no', 'without', "isn't", "aren't", "wasn't"]);
-const NEGATION_BEFORE_LABEL = /(?:^|[^A-Za-z0-9_])(?:not|non|never|no|without|isn't|aren't|wasn't)[\s-]*$/i;
+const LABEL_WORDS = {
+  any: 'simulated|seeded|fixture[ -]estimates?',
+  // simulated and seeded claims accept either of these two words
+  observed: 'simulated|seeded',
+  // a fixture-estimate claim needs a bona fide "fixture estimate"
+  'fixture-estimate': 'fixture[ -]estimates?',
+};
+
+function labelSourceFor(classification) {
+  let key = 'any';
+  if (classification === 'fixture-estimate') key = 'fixture-estimate';
+  else if (classification === 'simulated' || classification === 'seeded') key = 'observed';
+  return `(?<![A-Za-z0-9_])(?:${LABEL_WORDS[key]})(?![A-Za-z0-9_])`;
+}
+
+const NEGATION_WORDS = new Set([
+  'not',
+  'non',
+  'never',
+  'no',
+  'neither',
+  'none',
+  'nothing',
+  'without',
+  "isn't",
+  "aren't",
+  "wasn't",
+  "weren't",
+  "doesn't",
+  "don't",
+  "didn't",
+  "can't",
+  'cannot',
+  'isnt',
+  'arent',
+  'wasnt',
+]);
 /** Words that start a new phrase, so a label on the other side of one belongs to a different figure. */
 const BREAK_WORDS = /(?<![A-Za-z0-9_])(?:and|but|or|nor|yet|while|whereas|vs|versus|than|then|plus)(?![A-Za-z0-9_])/gi;
 const BREAK_WORD_SET = new Set(['and', 'but', 'or', 'nor', 'yet', 'while', 'whereas', 'vs', 'versus', 'than', 'then', 'plus']);
@@ -48,7 +82,8 @@ const CLAUSE_BREAK = /[,;.!?]/;
  * separately. Every exact occurrence of the figure must be bound.
  * Returns 'labeled', 'unlabeled' or 'negated'.
  */
-export function bindLabel(excerpt, number) {
+export function bindLabel(excerpt, number, classification) {
+  const source = labelSourceFor(classification);
   const spans = [];
   for (const match of excerpt.matchAll(NUMBER_TOKEN)) {
     spans.push({ start: match.index, end: match.index + match[0].length, text: match[0] });
@@ -58,7 +93,7 @@ export function bindLabel(excerpt, number) {
 
   let sawUnlabeled = false;
   for (const target of targets) {
-    const result = bindOne(excerpt, spans, target);
+    const result = bindOne(excerpt, spans, target, source);
     if (result === 'negated') return 'negated';
     if (result === 'unlabeled') sawUnlabeled = true;
   }
@@ -69,7 +104,14 @@ function plainWords(text) {
   return text.match(/[A-Za-z][A-Za-z']*/g) || [];
 }
 
-function bindOne(text, spans, target) {
+/** True when a negation word appears in the same phrase before a label (after the last "and"/"but" style break). */
+function hasNegation(phrase) {
+  const breaks = [...phrase.matchAll(BREAK_WORDS)];
+  const scoped = breaks.length > 0 ? phrase.slice(breaks[breaks.length - 1].index + breaks[breaks.length - 1][0].length) : phrase;
+  return plainWords(scoped).some((w) => NEGATION_WORDS.has(w.toLowerCase()));
+}
+
+function bindOne(text, spans, target, source) {
   let left = 0;
   let right = text.length;
   let leftByNumber = false;
@@ -112,7 +154,7 @@ function bindOne(text, spans, target) {
 
   const states = [];
 
-  const prefixMatches = [...before.matchAll(new RegExp(LABEL_SOURCE, 'gi'))];
+  const prefixMatches = [...before.matchAll(new RegExp(source, 'gi'))];
   if (prefixMatches.length > 0) {
     const m = prefixMatches[prefixMatches.length - 1];
     const gap = before.slice(m.index + m[0].length);
@@ -122,13 +164,12 @@ function bindOne(text, spans, target) {
       words.length <= 4 &&
       !words.some((w) => BREAK_WORD_SET.has(w.toLowerCase()))
     ) {
-      const negated =
-        words.some((w) => NEGATION_WORDS.has(w.toLowerCase())) || NEGATION_BEFORE_LABEL.test(before.slice(0, m.index));
+      const negated = words.some((w) => NEGATION_WORDS.has(w.toLowerCase())) || hasNegation(before.slice(0, m.index));
       states.push(negated ? 'negated' : 'labeled');
     }
   }
 
-  const suffix = new RegExp(LABEL_SOURCE, 'i').exec(after);
+  const suffix = new RegExp(source, 'i').exec(after);
   if (suffix) {
     const gap = after.slice(0, suffix.index);
     const words = plainWords(gap);
@@ -517,7 +558,7 @@ export function verifyClaims(manifest, options = {}) {
       } else if (!claim.known) {
         record.status = 'unverified';
       } else if (LABEL_REQUIRED.has(claim.classification)) {
-        const bound = bindLabel(occ.excerpt, claim.number);
+        const bound = bindLabel(occ.excerpt, claim.number, claim.classification);
         if (bound === 'negated') {
           flag(
             'negated_label',
@@ -526,7 +567,7 @@ export function verifyClaims(manifest, options = {}) {
         } else if (bound === 'unlabeled') {
           flag(
             'missing_label',
-            `${where(location.label)}: claim ${claim.id} (${claim.number}, ${claim.classification}) has no ${LABEL_DESCRIPTION} label beside that figure on the same line or caption (a label for another figure does not count).`,
+            `${where(location.label)}: claim ${claim.id} (${claim.number}, ${claim.classification}) has no ${claim.classification === 'fixture-estimate' ? 'fixture estimate' : LABEL_DESCRIPTION_OBSERVED} label beside that figure on the same line or caption (a label for another figure does not count).`,
           );
         }
       }
