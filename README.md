@@ -53,6 +53,14 @@ Manifest shape (`schemaVersion` must be `1`):
 - `artifacts`: `[{ "id", "file", "kind", "available"?, "unavailableReason"?, "derivativeOf"?, "occurrences": [...] }]`. `file` is the filename shown in findings. It is an identity only and is never opened. `available: false` keeps the artifact in the report with its occurrences unverified.
 - `occurrences`: `[{ "claimId", "excerpt", "location" }]`. `excerpt` is one line or caption (no newlines, at most 500 characters), transcribed by the manifest author. `location` has exactly one of `line` (integer), `captionInterval` (`"00:04-00:08"`), `overlay` (label) or `crop` (label).
 
+Optional source lineage (all fields optional, existing manifests behave exactly as before):
+
+- `sources`: `[{ "id": "S-1", "sha256": "<64 hex>" }]`, pinned source hashes supplied by the caller. The command never hashes or reads files.
+- `claims[].sourceId` and `occurrences[].sourceId`: explicit links to a pinned source.
+- `correction`: `{ "oldSha256": "<64 hex>" }`, the hash that was corrected. Only claims or occurrences whose explicit `sourceId` resolves to that old hash get `needs_refreshed_evidence` (warning, so status becomes `incomplete`). An occurrence-level link marks that occurrence `unverified` with `evidenceState`; a claim-level link marks the claim only, and its occurrences are not flagged unless they link the old source themselves. Nothing is inferred from text or proximity.
+- When a `correction` is given, claims with no `sourceId` are reported as `lineage: "unverified"` (listed under `lineage.unverifiedLineageClaims`) but raise no finding. Claims linked to other sources, including unrelated measured claims, stay usable and keep their normal qualification checks.
+- Errors: `malformed_source`, `duplicate_source`, `unknown_source`, `malformed_correction`. The JSON report gains a `lineage` summary only when `sources` or `correction` is present.
+
 Checks:
 
 - **Exact number**: the excerpt must contain the claim's literal as a whole token. `194%`, `94.5%` and `$1,250.00` do not match `94%` or `$1,250` (`number_mismatch`). An occurrence pointing at the wrong claim fails the same way.

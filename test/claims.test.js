@@ -443,6 +443,53 @@ test('a fixture-estimate claim rejects simulated or seeded labels', () => {
   assert.equal(verifyClaims(m).status, 'pass');
 });
 
+test('pinned sources and a corrected old hash flag only explicit matching references', () => {
+  const OLD = 'a'.repeat(64);
+  const NEW = 'B'.repeat(64);
+  const m = base();
+  m.sources = [
+    { id: 'S-OLD', sha256: OLD },
+    { id: 'S-NEW', sha256: NEW },
+  ];
+  m.correction = { oldSha256: OLD };
+  m.claims[0].sourceId = 'S-OLD'; // C-1 simulated, depends on corrected hash
+  m.claims[2].sourceId = 'S-NEW'; // C-M measured, unrelated pinned source
+  // C-2 has no sourceId: unknown lineage
+  m.artifacts[0].occurrences[1].sourceId = 'S-OLD'; // one explicit occurrence of C-2
+  const report = verifyClaims(m);
+
+  assert.equal(report.status, 'incomplete');
+  assert.deepEqual(
+    report.findings.map((f) => [f.code, f.claimId, f.location]),
+    [
+      ['needs_refreshed_evidence', 'C-1', undefined],
+      ['needs_refreshed_evidence', 'C-2', 'line 4'],
+    ],
+  );
+  const byId = Object.fromEntries(report.claims.map((c) => [c.id, c]));
+  assert.equal(byId['C-1'].evidenceState, 'needs_refreshed_evidence');
+  assert.equal(byId['C-2'].lineage, 'unverified');
+  assert.equal(byId['C-M'].evidenceState, undefined);
+  assert.equal(byId['C-M'].sourceSha256, NEW.toLowerCase());
+  const occ = report.artifacts[0].occurrences;
+  assert.deepEqual(
+    occ.map((o) => o.status),
+    ['ok', 'unverified', 'ok'],
+  );
+  assert.equal(occ[1].evidenceState, 'needs_refreshed_evidence');
+  assert.equal(report.lineage.needsRefreshedEvidence, 2);
+  assert.deepEqual(report.lineage.unverifiedLineageClaims, ['C-2']);
+
+  // Without a correction, linkage alone changes nothing about qualification.
+  delete m.correction;
+  assert.equal(verifyClaims(m).status, 'pass');
+
+  // Unknown or malformed sources are errors.
+  m.claims[0].sourceId = 'S-NONE';
+  m.sources.push({ id: 'S-BAD', sha256: 'xyz' }, { id: 'S-NEW', sha256: OLD });
+  assert.deepEqual(codes(verifyClaims(m), 'error'), ['malformed_source', 'duplicate_source', 'unknown_source']);
+});
+
 test('measured claims need no label and unrelated measured claims stay acceptable', () => {
   const m = base();
   m.artifacts[0].occurrences = [

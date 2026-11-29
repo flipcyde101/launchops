@@ -17,6 +17,7 @@ export const CLAIMS_LIMITS = Object.freeze({
   maxEvidence: 500,
   maxClaims: 200,
   maxArtifacts: 100,
+  maxSources: 100,
   maxOccurrencesPerArtifact: 200,
   maxStringLength: 200,
   maxExcerptLength: 500,
@@ -26,7 +27,8 @@ export const CLAIMS_LIMITS = Object.freeze({
 const LABEL_REQUIRED = new Set(['seeded', 'simulated', 'fixture-estimate']);
 const LABEL_DESCRIPTION_OBSERVED = 'simulated or seeded';
 
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+const SHA256_PATTERN = /^[0-9a-fA-F]{64}$/;
+const ID_PATTERN =/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 /** A claim number is one literal: optional leading $, digits with optional thousands commas, optional decimals, optional trailing %. */
 const NUMBER_LITERAL = /^\$?\d+(?:,\d{3})*(?:\.\d+)?%?$/;
 /** Same grammar, found inside prose. Whole tokens only, so "194%", "94.5%" and "$1,250.00" never match "94%" or "$1,250". */
@@ -303,6 +305,16 @@ function assertBounded(manifest) {
       throw new Error(`Manifest field "${key}" has ${manifest[key].length} entries, over the limit of ${max}.`);
     }
   }
+  if (manifest.sources !== undefined) {
+    if (!Array.isArray(manifest.sources)) {
+      throw new Error('Manifest field "sources" must be an array when present.');
+    }
+    if (manifest.sources.length > CLAIMS_LIMITS.maxSources) {
+      throw new Error(
+        `Manifest field "sources" has ${manifest.sources.length} entries, over the limit of ${CLAIMS_LIMITS.maxSources}.`,
+      );
+    }
+  }
   for (const artifact of manifest.artifacts) {
     if (
       isPlainObject(artifact) &&
@@ -346,6 +358,46 @@ export function verifyClaims(manifest, options = {}) {
     }
     evidenceIds.add(entry.id);
   });
+
+  // Optional pinned sources and optional correction. Absent fields leave all behavior unchanged.
+  const sources = new Map();
+  (manifest.sources || []).forEach((entry, index) => {
+    const path = `sources[${index}]`;
+    if (!isPlainObject(entry) || !isId(entry.id) || typeof entry.sha256 !== 'string' || !SHA256_PATTERN.test(entry.sha256)) {
+      add('error', 'malformed_source', `${path} needs an "id" and a 64 character hex "sha256".`, { path });
+      return;
+    }
+    if (sources.has(entry.id)) {
+      add('error', 'duplicate_source', `Source ID "${entry.id}" is defined more than once (${path}).`, {
+        path,
+        sourceId: entry.id,
+      });
+      return;
+    }
+    sources.set(entry.id, entry.sha256.toLowerCase());
+  });
+  let correctionOld = null;
+  if (manifest.correction !== undefined) {
+    const c = manifest.correction;
+    if (!isPlainObject(c) || typeof c.oldSha256 !== 'string' || !SHA256_PATTERN.test(c.oldSha256)) {
+      add('error', 'malformed_correction', 'correction needs a 64 character hex "oldSha256".', { path: 'correction' });
+    } else {
+      correctionOld = c.oldSha256.toLowerCase();
+    }
+  }
+  const shortSha = (sha) => `${sha.slice(0, 12)}...`;
+  /** Resolve an optional explicit sourceId; reports unknown IDs. Returns the pinned sha or undefined. */
+  const resolveSource = (sourceId, path, label, extra) => {
+    if (sourceId === undefined) return undefined;
+    if (!isId(sourceId) || !sources.has(sourceId)) {
+      add('error', 'unknown_source', `${label} cites source ${JSON.stringify(sourceId)} which is not in "sources".`, {
+        path,
+        ...extra,
+      });
+      return undefined;
+    }
+    return sources.get(sourceId);
+  };
 
   // Claim catalog
   const claims = new Map();
@@ -401,11 +453,29 @@ export function verifyClaims(manifest, options = {}) {
         { path, claimId: entry.id },
       );
     }
+    const sourceSha = resolveSource(entry.sourceId, path, `Claim ${entry.id}`, { claimId: entry.id });
+    const lineage = {};
+    if (sourceSha) {
+      lineage.sourceId = entry.sourceId;
+      lineage.sourceSha256 = sourceSha;
+      if (correctionOld && sourceSha === correctionOld) {
+        lineage.evidenceState = 'needs_refreshed_evidence';
+        add(
+          'warning',
+          'needs_refreshed_evidence',
+          `Claim ${entry.id} cites source ${entry.sourceId} (sha256 ${shortSha(sourceSha)}), the corrected old hash. Refresh its evidence before reuse.`,
+          { path, claimId: entry.id },
+        );
+      }
+    } else if (correctionOld) {
+      lineage.lineage = 'unverified';
+    }
     claims.set(entry.id, {
       id: entry.id,
       number: entry.number,
       evidenceId: entry.evidenceId,
       classification: entry.classification,
+      ...lineage,
       known,
       occurrenceCount: 0,
       flaggedCount: 0,
@@ -537,6 +607,17 @@ export function verifyClaims(manifest, options = {}) {
         findings: [],
         tokens: extractNumberTokens(occ.excerpt),
       };
+      const occSha = resolveSource(occ.sourceId, path, where(location.label), {
+        artifactId: entry.id,
+        file: entry.file,
+        location: location.label,
+        claimId: claim.id,
+      });
+      if (occ.sourceId !== undefined && !occSha) record.status = 'flagged';
+      if (occSha) {
+        record.sourceId = occ.sourceId;
+        record.sourceSha256 = occSha;
+      }
       const flag = (code, message) => {
         record.findings.push(code);
         record.status = 'flagged';
@@ -570,6 +651,16 @@ export function verifyClaims(manifest, options = {}) {
             `${where(location.label)}: claim ${claim.id} (${claim.number}, ${claim.classification}) has no ${claim.classification === 'fixture-estimate' ? 'fixture estimate' : LABEL_DESCRIPTION_OBSERVED} label beside that figure on the same line or caption (a label for another figure does not count).`,
           );
         }
+      }
+      if (occSha && correctionOld && occSha === correctionOld) {
+        record.evidenceState = 'needs_refreshed_evidence';
+        if (record.status === 'ok') record.status = 'unverified';
+        add(
+          'warning',
+          'needs_refreshed_evidence',
+          `${where(location.label)}: occurrence of claim ${claim.id} cites source ${record.sourceId} (sha256 ${shortSha(occSha)}), the corrected old hash. Refresh its evidence before reuse.`,
+          { artifactId: entry.id, file: entry.file, location: location.label, claimId: claim.id },
+        );
       }
       records.push({ record, claim });
     });
@@ -628,6 +719,18 @@ export function verifyClaims(manifest, options = {}) {
   const warnings = findings.length - errors;
   const status = errors > 0 ? 'fail' : warnings > 0 ? 'incomplete' : 'pass';
 
+  const claimList = [...claims.values()].map(({ known: _known, ...claim }) => claim);
+  const lineage =
+    manifest.sources !== undefined || manifest.correction !== undefined
+      ? {
+          pinnedSources: sources.size,
+          correctionOldSha256: correctionOld,
+          linkedClaims: claimList.filter((c) => c.sourceId).length,
+          unverifiedLineageClaims: claimList.filter((c) => c.lineage === 'unverified').map((c) => c.id),
+          needsRefreshedEvidence: findings.filter((f) => f.code === 'needs_refreshed_evidence').length,
+        }
+      : undefined;
+
   return {
     schemaVersion: CLAIMS_SCHEMA_VERSION,
     command: 'claims',
@@ -647,7 +750,8 @@ export function verifyClaims(manifest, options = {}) {
       errors,
       warnings,
     },
-    claims: [...claims.values()].map(({ known: _known, ...claim }) => claim),
+    ...(lineage ? { lineage } : {}),
+    claims: claimList,
     artifacts: artifactsOut,
     findings,
   };
@@ -681,7 +785,7 @@ export function formatClaimsReport(report) {
   } else {
     for (const claim of report.claims) {
       lines.push(
-        `  ${claim.id} ${claim.number} ${claim.classification} (${claim.evidenceId}): ${claim.occurrenceCount} occurrences, ${claim.flaggedCount} flagged, ${claim.unverifiedCount} unverified`,
+        `  ${claim.id} ${claim.number} ${claim.classification} (${claim.evidenceId}): ${claim.occurrenceCount} occurrences, ${claim.flaggedCount} flagged, ${claim.unverifiedCount} unverified${claim.evidenceState ? ' [needs refreshed evidence]' : ''}${claim.lineage === 'unverified' ? ' [lineage unverified]' : ''}`,
       );
     }
   }
