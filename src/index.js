@@ -1,4 +1,17 @@
 export {
+  BLUESKY_HOSTS,
+  FETCH_TIMEOUT_MS,
+  HN_API_HOST,
+  HN_SITE_HOST,
+  MAX_REDIRECTS,
+  REDDIT_HOSTS,
+  X_HOSTS,
+  isHnItemId,
+  validateHnApiUrl,
+  validatePostUrl,
+  validateRedditJsonUrl,
+} from './channels.js';
+export {
   PLATFORMS,
   POST_STATUSES,
   RULE_POLICIES,

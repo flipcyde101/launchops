@@ -1,4 +1,13 @@
 import {
+  FETCH_TIMEOUT_MS,
+  MAX_REDIRECTS,
+  MAX_RESPONSE_BYTES,
+  isHnItemId,
+  validateHnApiUrl,
+  validatePostUrl,
+  validateRedditJsonUrl,
+} from './channels.js';
+import {
   ackComment,
   listPollablePosts,
   listUnackedComments,
@@ -69,13 +78,54 @@ export function stripHtml(html) {
     .trim();
 }
 
-async function fetchJson(fetchFn, url, init) {
-  const response = await fetchFn(url, init);
-  if (!response || !response.ok) {
-    const status = response ? response.status : 'NO_RESPONSE';
-    throw new Error(`HTTP ${status} for ${url}`);
+/**
+ * GET a JSON document from an allowlisted channel. The initial URL and every redirect target must
+ * pass `validate`; redirects are never followed automatically.
+ */
+async function fetchJson(fetchFn, url, init, validate) {
+  let current = validate(url);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await fetchFn(current, {
+      ...init,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!response) {
+      throw new Error(`HTTP NO_RESPONSE for ${current}`);
+    }
+
+    const status = Number(response.status);
+    if (status >= 300 && status < 400) {
+      const location = response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('location')
+        : null;
+      if (!location) {
+        throw new Error(`HTTP ${status} redirect without Location for ${current}`);
+      }
+      let target;
+      try {
+        target = new URL(location, current).toString();
+        current = validate(target);
+      } catch (err) {
+        throw new Error(`Redirect from ${new URL(current).host} rejected: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
+
+    if (!response.ok) {
+      const label = response.status === undefined ? 'NO_RESPONSE' : response.status;
+      throw new Error(`HTTP ${label} for ${current}`);
+    }
+
+    const lengthHeader = response.headers && typeof response.headers.get === 'function'
+      ? Number(response.headers.get('content-length'))
+      : NaN;
+    if (Number.isFinite(lengthHeader) && lengthHeader > MAX_RESPONSE_BYTES) {
+      throw new Error(`Response too large (${lengthHeader} bytes) for ${current}`);
+    }
+    return response.json();
   }
-  return response.json();
+  throw new Error(`Too many redirects (more than ${MAX_REDIRECTS}) for ${url}`);
 }
 
 function isSameHandle(a, b) {
@@ -84,6 +134,7 @@ function isSameHandle(a, b) {
 }
 
 async function pollHnPost(post, fetchFn, fetchedAt, maxItems = 50) {
+  validatePostUrl('hn', post.url, { allowBareHnId: true });
   const itemId = extractHnItemId(post.url);
   if (!itemId) {
     throw new Error(`Could not extract HN item ID from URL: ${post.url}`);
@@ -92,7 +143,7 @@ async function pollHnPost(post, fetchFn, fetchedAt, maxItems = 50) {
   const rootUrl = `https://hacker-news.firebaseio.com/v0/item/${itemId}.json`;
   const story = await fetchJson(fetchFn, rootUrl, {
     headers: { Accept: 'application/json' },
-  });
+  }, validateHnApiUrl);
   if (!story || typeof story !== 'object') {
     return [];
   }
@@ -104,13 +155,14 @@ async function pollHnPost(post, fetchFn, fetchedAt, maxItems = 50) {
 
   while (queue.length > 0 && visited.size < maxItems) {
     const kidId = String(queue.shift());
-    if (!kidId || visited.has(kidId)) continue;
+    // Ids come from a remote response: only plain numeric ids may reach a URL path.
+    if (!isHnItemId(kidId) || visited.has(kidId)) continue;
     visited.add(kidId);
 
     const itemUrl = `https://hacker-news.firebaseio.com/v0/item/${kidId}.json`;
     const item = await fetchJson(fetchFn, itemUrl, {
       headers: { Accept: 'application/json' },
-    });
+    }, validateHnApiUrl);
     if (!item || item.deleted || item.dead) continue;
 
     if (Array.isArray(item.kids)) {
@@ -199,13 +251,14 @@ function collectRedditListingChildren(children, context, out) {
 }
 
 async function pollRedditPost(post, fetchFn, fetchedAt) {
+  validatePostUrl('reddit', post.url);
   const jsonUrl = buildRedditJsonUrl(post.url);
   const payload = await fetchJson(fetchFn, jsonUrl, {
     headers: {
       Accept: 'application/json',
       'User-Agent': 'launchops/0.1.0 (local OSS launch CRM)',
     },
-  });
+  }, validateRedditJsonUrl);
 
   const postListing = Array.isArray(payload) ? payload[0] : null;
   const commentListing = Array.isArray(payload) ? payload[1] : payload;

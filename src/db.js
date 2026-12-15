@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { validatePostUrl } from './channels.js';
 import {
   PLATFORMS,
   POST_STATUSES,
@@ -182,6 +183,7 @@ export function logPost(db, input) {
   }
   if (!target) throw new Error('--target <channel> is required.');
   if (!url) throw new Error('--url <url> is required.');
+  validatePostUrl(platform, url);
   if (!POST_STATUSES.includes(status)) {
     throw new Error(`Invalid --status "${input?.status}". Expected one of: ${POST_STATUSES.join(', ')}`);
   }
