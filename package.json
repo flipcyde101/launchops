@@ -12,6 +12,8 @@
   "files": [
     "bin",
     "src",
+    "docs/release-guard.md",
+    "fixtures/release-guard/v1",
     "README.md",
     "LICENSE"
   ],

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "operation": "reconcile",
+  "campaignId": "winter-demo",
+  "asOf": "2026-12-15T17:00:00Z",
+  "complete": true,
+  "ledger": [
+    {
+      "campaignId": "winter-demo",
+      "idempotencyKey": "winter-demo-x-01",
+      "platform": "x",
+      "accountId": "41002",
+      "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+      "language": "en-US",
+      "visibility": "public",
+      "scheduledAt": "2026-12-15T12:00:00-07:00",
+      "timeZone": "America/Denver",
+      "state": "UNCERTAIN",
+      "attemptedAt": "2026-12-15T16:59:00Z",
+      "receiptId": null,
+      "postId": null
+    },
+    {
+      "campaignId": "winter-demo",
+      "idempotencyKey": "winter-demo-bsky-01",
+      "platform": "bluesky",
+      "accountId": "did:plc:demo",
+      "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+      "language": "en-US",
+      "visibility": "public",
+      "scheduledAt": "2026-12-15T12:00:00-07:00",
+      "timeZone": "America/Denver",
+      "state": "CONFIRMED",
+      "attemptedAt": "2026-12-15T16:58:30Z",
+      "receiptId": "accept-303",
+      "postId": "p-303"
+    }
+  ],
+  "receipts": [
+    {
+      "campaignId": "winter-demo",
+      "idempotencyKey": "winter-demo-bsky-01",
+      "platform": "bluesky",
+      "accountId": "did:plc:demo",
+      "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+      "language": "en-US",
+      "visibility": "public",
+      "scheduledAt": "2026-12-15T12:00:00-07:00",
+      "timeZone": "America/Denver",
+      "status": "ACCEPTED",
+      "receivedAt": "2026-12-15T16:58:32Z",
+      "receiptId": "accept-303",
+      "postId": "p-303"
+    },
+    {
+      "campaignId": "winter-demo",
+      "idempotencyKey": "winter-demo-x-01",
+      "platform": "x",
+      "accountId": "41002",
+      "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+      "language": "en-US",
+      "visibility": "public",
+      "scheduledAt": "2026-12-15T12:00:00-07:00",
+      "timeZone": "America/Denver",
+      "status": "ACCEPTED",
+      "receiptId": "accept-304",
+      "postId": "p-304",
+      "receivedAt": "2026-12-15T16:59:03Z"
+    }
+  ]
+}

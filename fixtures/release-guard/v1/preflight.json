@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "operation": "preflight",
+  "approval": {
+    "campaignId": "winter-demo",
+    "idempotencyKey": "winter-demo-x-01",
+    "platform": "x",
+    "accountId": "41002",
+    "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+    "language": "en-US",
+    "visibility": "public",
+    "scheduledAt": "2026-12-15T12:00:00-07:00",
+    "timeZone": "America/Denver",
+    "decision": "APPROVED",
+    "approvedAt": "2026-12-15T16:30:00Z",
+    "expiresAt": "2026-12-15T17:45:00Z"
+  },
+  "candidate": {
+    "campaignId": "winter-demo",
+    "idempotencyKey": "winter-demo-x-01",
+    "platform": "x",
+    "accountId": "41002",
+    "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+    "language": "en-US",
+    "visibility": "public",
+    "scheduledAt": "2026-12-15T12:00:00-07:00",
+    "timeZone": "America/Denver",
+    "observedAt": "2026-12-15T16:56:00Z",
+    "mediaPath": "card.svg"
+  },
+  "history": {
+    "asOf": "2026-12-15T16:58:00Z",
+    "complete": true,
+    "priorPosts": [
+      {
+        "campaignId": "fall-demo",
+        "idempotencyKey": "fall-demo-x-01",
+        "platform": "x",
+        "accountId": "41002",
+        "mediaSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "postId": "p-100",
+        "postedAt": "2026-11-02T17:00:00Z"
+      }
+    ],
+    "receipts": [],
+    "pending": [
+      {
+        "campaignId": "winter-demo",
+        "idempotencyKey": "winter-demo-bsky-01",
+        "platform": "bluesky",
+        "accountId": "did:plc:demo",
+        "mediaSha256": "b742e3ee150d562cd7854219d7eab75a0a3d733048ac4a7ae96e236afc1291cf",
+        "state": "QUEUED",
+        "recordedAt": "2026-12-15T16:50:00Z"
+      }
+    ]
+  }
+}
