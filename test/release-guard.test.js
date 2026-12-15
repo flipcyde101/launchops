@@ -170,6 +170,37 @@ test('missing evidence never licenses a retry or a partial update', () => {
   rejects(reconcile(input => { input.asOf = '2026-12-15T16:30:00Z'; }), 'STALE_SNAPSHOT');
 });
 
+test('only blocked or invalid submission checks require verification of the original attempt', () => {
+  for (const [status, result] of [
+    ['BLOCKED', preflight(({ candidate }) => { candidate.visibility = 'private'; })],
+    ['INVALID', preflight(({ candidate }) => { delete candidate.accountId; })],
+    ['BLOCKED', reconcile(({ receipts }) => receipts.pop())],
+    ['INVALID', reconcile(input => { delete input.receipts; })],
+  ]) {
+    assert.equal(result.status, status);
+    assert.match(result.guidance, /Do not resubmit\./);
+    assert.match(result.guidance, /Verify the provider outcome with the original idempotency key and refresh the history/);
+  }
+
+  const ready = preflight(() => {});
+  const reconciled = reconcile(() => {});
+  assert.equal(ready.status, 'READY');
+  assert.doesNotMatch(ready.guidance, /resubmit|provider outcome|idempotency key/i);
+  assert.equal(reconciled.status, 'RECONCILED');
+  assert.match(reconciled.guidance, /Do not resubmit\.$/);
+  assert.doesNotMatch(reconciled.guidance, /provider outcome|idempotency key/i);
+
+  for (const [status, result] of [
+    ['COMPARABLE', compare(() => {})],
+    ['BLOCKED', compare(input => { input.samples = []; })],
+    ['INVALID', compare(input => { input.ageHours = 0; })],
+  ]) {
+    assert.equal(result.status, status);
+    assert.doesNotMatch(result.guidance, /submit|submission|provider outcome|idempotency key|refresh the history/i);
+    assert.equal(Object.hasOwn(result, 'retryAllowed'), false);
+  }
+});
+
 test('conflicting ledger or provider records block the whole campaign', () => {
   const wrong = reconcile(({ receipts }) => {
     Object.assign(receipts[0], { accountId: 'other', receiptId: 'wrong', postId: 'wrong', language: 'fr', campaignId: 'wrong' });
