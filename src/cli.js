@@ -221,9 +221,10 @@ export async function runCli(argv, deps = {}) {
         if (flags.json) {
           writeOut(JSON.stringify(result, null, 2));
         } else {
-          writeOut(
-            `Seeded ${result.toolsSeeded} tools, ${result.postsSeeded} live posts for kvdiff, and ${result.rulesSeeded} rules (${result.dbPath}).`,
-          );
+          writeOut(`Seed results for ${result.dbPath}`);
+          writeOut(`Tools ${result.toolsInserted} added, ${result.toolsPreserved} preserved`);
+          writeOut(`Posts ${result.postsInserted} added, ${result.postsPreserved} preserved, ${result.postSamplesSkipped} samples skipped`);
+          writeOut(`Rules ${result.rulesInserted} added, ${result.rulesPreserved} preserved`);
         }
         return 0;
       }

@@ -207,23 +207,63 @@ export const DEFAULT_RULES = [
 ];
 
 /**
- * Seed the 10 Round 1 tools, kvdiff live launch records, and platform/subreddit rulebook.
+ * Seed the 10 Round 1 tools, kvdiff sample launch records, and platform/subreddit rulebook.
+ *
+ * Seeding only fills gaps. Anything that already exists is preserved untouched: a tool with the same
+ * name, a rule for the same platform and target, and sample posts for any tool and platform that
+ * already has a logged post. Real records logged with `log-post` or `add-tool` are never overwritten.
  */
 export function seedDatabase(db, options = {}) {
   const nowIso = options.now || new Date().toISOString();
+  const counts = {
+    toolsInserted: 0,
+    toolsPreserved: 0,
+    postsInserted: 0,
+    postsPreserved: 0,
+    postSamplesSkipped: 0,
+    rulesInserted: 0,
+    rulesPreserved: 0,
+  };
+
+  const hasRule = db.prepare('SELECT 1 FROM rules WHERE platform = ? AND lower(target) = lower(?)');
+  const hasTool = db.prepare('SELECT 1 FROM tools WHERE name = ?');
+  const countPosts = db.prepare('SELECT COUNT(*) AS total FROM posts WHERE tool_name = ? AND platform = ?');
+  const samplesByChannel = Map.groupBy(KVDIFF_LIVE_POSTS, (post) => `${post.tool}|${post.platform}`);
 
   db.exec('BEGIN');
   try {
     for (const rule of DEFAULT_RULES) {
+      if (hasRule.get(String(rule.platform).toLowerCase(), rule.target)) {
+        counts.rulesPreserved += 1;
+        continue;
+      }
       upsertRule(db, rule);
+      counts.rulesInserted += 1;
     }
 
     for (const tool of ROUND1_TOOLS) {
+      if (hasTool.get(tool.name)) {
+        counts.toolsPreserved += 1;
+        continue;
+      }
       addTool(db, { ...tool, now: nowIso });
+      counts.toolsInserted += 1;
     }
 
-    for (const post of KVDIFF_LIVE_POSTS) {
-      logPost(db, { ...post, now: nowIso });
+    // One existing post can suppress several samples. Count the rows once,
+    // before inserting any samples for that tool and platform.
+    for (const samples of samplesByChannel.values()) {
+      const { tool, platform } = samples[0];
+      const { total } = countPosts.get(tool, platform);
+      if (total > 0) {
+        counts.postsPreserved += total;
+        counts.postSamplesSkipped += samples.length;
+        continue;
+      }
+      for (const post of samples) {
+        logPost(db, { ...post, now: nowIso });
+        counts.postsInserted += 1;
+      }
     }
 
     db.exec('COMMIT');
@@ -234,8 +274,9 @@ export function seedDatabase(db, options = {}) {
 
   return {
     dbPath: db.resolvedPath || null,
-    toolsSeeded: ROUND1_TOOLS.length,
-    postsSeeded: KVDIFF_LIVE_POSTS.length,
-    rulesSeeded: DEFAULT_RULES.length,
+    toolsSeeded: counts.toolsInserted,
+    postsSeeded: counts.postsInserted,
+    rulesSeeded: counts.rulesInserted,
+    ...counts,
   };
 }
